@@ -26,6 +26,43 @@ type ArchiveResponseOpts = {
 };
 
 // ===========================================================================
+// AQ-PATCH(self-archive-redirect): an archived site may redirect INTO our own
+// webarchief viewer (`https://<portal host>/<slug>/<ts>/<encoded url>`), e.g.
+// destaatvan.overijssel.nl "[Archief]" links. The viewer origin equals the SW
+// origin, so the generic strip below turned that into a site-relative path on
+// the archived host (-> 404). When <slug> is this collection, redirect to the
+// original URL at <ts> instead. Other slugs/hosts keep the old behavior.
+const AQ_VIEWER_URL_RX =
+  /^(?:https?:\/\/[^/]+)?\/([^/?#]+)\/(\d{4,14})\/(https?(?::|%3A).*)$/i;
+
+export function aqViewerRedirect(
+  location: string,
+  archivePrefix?: string,
+): { url: string; ts: string } | null {
+  const coll = (archivePrefix || "").replace(/\/+$/, "");
+  if (!coll) {
+    return null;
+  }
+  const m = location.match(AQ_VIEWER_URL_RX);
+  if (!m) {
+    return null;
+  }
+  const [, slug, ts, target] = m as unknown as [string, string, string, string];
+  if (coll !== slug && !coll.endsWith("-" + slug)) {
+    return null;
+  }
+  let url = target;
+  if (/^https?%3A/i.test(url)) {
+    try {
+      url = decodeURIComponent(url);
+    } catch (_) {
+      return null;
+    }
+  }
+  return { url, ts };
+}
+
+// ===========================================================================
 class ArchiveResponse {
   static fromResponse({
     url,
@@ -54,8 +91,14 @@ class ArchiveResponse {
     const headers = new Headers(response.headers);
 
     let origLoc = headers.get("x-orig-location");
+    let aqViewerTS: string | null = null;
     if (origLoc) {
-      if (origLoc.startsWith(self.location.origin)) {
+      // AQ-PATCH(self-archive-redirect): see aqViewerRedirect()
+      const viewer = aqViewerRedirect(origLoc, archivePrefix);
+      if (viewer) {
+        origLoc = viewer.url;
+        aqViewerTS = viewer.ts;
+      } else if (origLoc.startsWith(self.location.origin)) {
         origLoc = origLoc.slice(self.location.origin.length);
       }
       if (archivePrefix && origLoc.startsWith(archivePrefix)) {
@@ -81,6 +124,10 @@ class ArchiveResponse {
       if (origTs && origLoc) {
         updateTS = origTs;
       }
+    }
+    if (aqViewerTS) {
+      date = tsToDate(aqViewerTS);
+      updateTS = aqViewerTS;
     }
     const mementoDt = headers.get("memento-datetime");
     if (mementoDt) {

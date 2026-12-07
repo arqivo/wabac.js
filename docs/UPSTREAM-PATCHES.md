@@ -72,6 +72,27 @@ stayed hidden).
 as-is. **Tests:** `test/wombatPatches.ts`. **Upstream status:** same code in wombat 3.10.8
 (2026-11-10); propose upstream.
 
+## Response patches (`src/response.ts`)
+
+### AQ-PATCH(self-archive-redirect) — 2026-12-07
+
+**Problem:** an archived site can redirect INTO our own webarchief viewer, e.g.
+destaatvan.overijssel.nl `/perspectiefnota-2022-archief` → 303
+`https://overijssel.webarchief.online/destaatvan-overijssel-nl/20260616000627/https%3A%2F%2Fdestaatvan.overijssel.nl%2Fperspectiefnota-2022`.
+The viewer origin is the SW origin, so `fromResponse` stripped it from
+`x-orig-location`; the remaining `/destaatvan-overijssel-nl/…` path was resolved
+against the archived host → 404 "Dit gedeelte wordt niet gearchiveerd".
+
+**Fix:** `aqViewerRedirect()` recognizes `[<origin>]/<slug>/<4-14 digit ts>/<http(s) url, encoded or not>`
+where `<slug>` is this collection (`archivePrefix` = `<coll>/`, coll equals slug or ends with `-<slug>`).
+The Location becomes the decoded original URL and `updateTS` the viewer ts, so the replay
+lands on that capture. Other slugs/hosts keep the old behavior. Same fix in wa-replay
+(`viewerRedirect()` in `src/http/pipeline.ts`, step 14).
+
+**Upstream status:** Arqivo-specific (viewer URL shape), not for upstream.
+
+**Tests:** `test/selfArchiveRedirect.ts`.
+
 ## Other fork commits on top of v2.24.5 (outside the rewriter)
 
 | Commit | What |
