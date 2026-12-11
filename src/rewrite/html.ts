@@ -527,10 +527,17 @@ export class HTMLRewriter {
     response.setReader(
       new ReadableStream({
         async start(controller) {
+          // AQ-PATCH(stable-output-charset): encode the output the same way the
+          // input is decoded below. Upstream read isCharsetUTF8 per chunk, and a
+          // <meta charset="utf-8"> met during rewriting flips it to true, so
+          // everything after that tag, decoded as latin1, was re-encoded as
+          // UTF-8 -> double-encoded mojibake (FinanciÃ«n).
+          const outputUTF8 = htmlrewriter.isCharsetUTF8;
+
           rwStream.on("data", (text) => {
             controller.enqueue(
               // [TODO]
-              htmlrewriter.isCharsetUTF8
+              outputUTF8
                 ? // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
                   encoder.encode(text)
                 : // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
@@ -542,7 +549,7 @@ export class HTMLRewriter {
             controller.close();
           });
 
-          if (htmlrewriter.isCharsetUTF8) {
+          if (outputUTF8) {
             rwStream.write(decoder.decode(buffer), "utf8");
           } else {
             rwStream.write(decodeLatin1(buffer), "latin1");

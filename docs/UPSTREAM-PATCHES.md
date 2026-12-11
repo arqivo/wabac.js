@@ -93,6 +93,45 @@ lands on that capture. Other slugs/hosts keep the old behavior. Same fix in wa-r
 
 **Tests:** `test/selfArchiveRedirect.ts`.
 
+## Charset patches (`src/rewrite/index.ts`, `src/rewrite/html.ts`)
+
+### AQ-PATCH(quoted-charset) — 2026-12-11
+
+**Problem:** `Rewriter.getRewriteMode()` compared the raw first Content-Type
+parameter with `"utf8"` after stripping only `charset=` and one `-`. A quoted
+value (`text/html; charset="UTF-8"`, sent by PageFreezer WAMigrator records,
+e.g. www.kampen.nl 2015–2022) became `"utf8"` with quotes → not UTF-8. Because
+any parameter also set `isCharsetDetected`, the `<meta charset>` fallback in
+`HTMLRewriter.rewrite()` was skipped too, so the page was decoded as latin1.
+
+**Fix:** `getCharsetParam()` finds the `charset` parameter anywhere in the
+list (case-insensitive name), strips whitespace and surrounding `"`/`'`.
+`isCharsetDetected` is set only when a charset parameter exists, so a header
+like `text/html; foo=bar` now falls back to `<meta charset>` detection.
+Same bug in upstream npm wabac 2.27.3 → wa-replay normalizes the header in
+`wabacRewriteAdapter.ts` `context()` instead.
+
+### AQ-PATCH(stable-output-charset) — 2026-12-11
+
+**Problem:** `HTMLRewriter.rewrite()` decoded the input once (UTF-8 or latin1)
+but chose the output encoding per emitted chunk from `this.isCharsetUTF8`,
+which the `<meta charset="utf-8">` attribute handler flips to `true` during
+rewriting. Input decoded as latin1 was then re-encoded as UTF-8 after the meta
+tag → double-encoded text (`FinanciÃ«n`, `VacaturesÂ en stage`). Hits every
+page whose header charset is not (recognized as) UTF-8 but whose markup says
+utf-8 — the visible cause of the Kampen mojibake.
+
+**Fix:** the output encoding is fixed at stream start (`outputUTF8`), equal to
+the input decoding. The meta handler still flips `isCharsetUTF8` (it is also
+used by `rewriteUrl`), unchanged.
+
+**Upstream status (checked 2026-12-11):** both bugs are in upstream npm wabac
+2.27.3; candidates for upstreaming.
+
+**Tests:** `test/rewriteHTML.ts`, blocks marked `AQ-PATCH(quoted-charset)` and
+`AQ-PATCH(stable-output-charset)` (5 header variants, meta fallback, Kampen
+shape, latin1 header + meta utf-8, quoted non-UTF-8).
+
 ## Other fork commits on top of v2.24.5 (outside the rewriter)
 
 | Commit | What |

@@ -321,6 +321,61 @@ test(
   { contentType: "text/html", encoding: "utf8" },
 );
 
+// AQ-PATCH(quoted-charset): a quoted header charset must still mean UTF-8
+// (PageFreezer WAMigrator records send `charset="UTF-8"`).
+for (const contentType of [
+  'text/html; charset="UTF-8"',
+  "text/html; charset='utf-8'",
+  "text/html;charset=UTF-8",
+  'text/html; Charset = "utf8"',
+  'text/html; foo=bar; charset="UTF-8"',
+]) {
+  test(
+    `header charset utf-8 variant: ${contentType}`,
+    rewriteHtml,
+    "<html><head><title>test</title></head>Financiën, Vacatures en stage ― испытание</html>",
+    "<html><head><title>test</title></head>Financiën, Vacatures en stage ― испытание</html>",
+    { contentType, encoding: "utf8" },
+  );
+}
+
+test(
+  "header without charset param falls back to <meta charset>",
+  rewriteHtml,
+  '<html><head><title>test</title><meta charset="utf-8"/></head>Financiën ― испытание</html>',
+  '<html><head><title>test</title><meta charset="utf-8"/></head>Financiën ― испытание</html>',
+  { contentType: "text/html; foo=bar", encoding: "utf8" },
+);
+
+// AQ-PATCH(stable-output-charset): the exact Kampen 2019 shape — quoted header
+// charset plus <meta charset="utf-8">, non-ASCII text after the meta tag.
+test(
+  "quoted header charset + meta utf-8: no double encoding after <meta>",
+  rewriteHtml,
+  '<html><head><meta charset="utf-8"/><title>test</title></head>Financiën, Vacatures en stage</html>',
+  '<html><head><meta charset="utf-8"/><title>test</title></head>Financiën, Vacatures en stage</html>',
+  { contentType: 'text/html; charset="UTF-8"', encoding: "utf8" },
+);
+
+// Header says latin1 but the page claims utf-8: bytes are decoded as latin1,
+// so they must also be written back as latin1 (byte-preserving), not switch to
+// UTF-8 output halfway through the document.
+test(
+  "latin1 header + meta utf-8: output encoding does not switch mid-stream",
+  rewriteHtml,
+  '<html><head><meta charset="utf-8"/><title>test</title></head>Financiën</html>',
+  '<html><head><meta charset="utf-8"/><title>test</title></head>Financiën</html>',
+  { contentType: "text/html; charset=iso-8859-1", encoding: "latin1" },
+);
+
+test(
+  "quoted non-utf8 header charset stays latin1",
+  rewriteHtml,
+  "<html><head><title>test</title></head>Financiën</html>",
+  "<html><head><title>test</title></head>Financiën</html>",
+  { contentType: 'text/html; charset="iso-8859-1"', encoding: "latin1" },
+);
+
 test(
   "<meta> tag",
   rewriteHtml,

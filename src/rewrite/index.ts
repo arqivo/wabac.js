@@ -35,6 +35,25 @@ const JSONP_REGEX =
 
 const JSONP_CALLBACK_REGEX = /[?].*(?:callback|jsonp)=([^&]+)/i;
 
+// AQ-PATCH(quoted-charset): lowercased charset parameter value of a
+// Content-Type (params after the first ";"), quotes stripped; null if absent.
+export function getCharsetParam(params: string[]): string | null {
+  for (const param of params) {
+    const eq = param.indexOf("=");
+    if (eq < 0 || param.slice(0, eq).trim().toLowerCase() !== "charset") {
+      continue;
+    }
+    const value = param
+      .slice(eq + 1)
+      .trim()
+      .replace(/^(["'])(.*)\1$/, "$2")
+      .trim()
+      .toLowerCase();
+    return value || null;
+  }
+  return null;
+}
+
 // ===========================================================================
 // JS Rewriters
 export const jsRules = new DomainSpecificRuleSet(JSRewriter);
@@ -150,14 +169,14 @@ export class Rewriter {
       const parts = mime.split(";");
       // @ts-expect-error [TODO] - TS2322 - Type 'string | undefined' is not assignable to type 'string'.
       mime = parts[0];
-      if (parts.length > 1) {
-        this.isCharsetUTF8 =
-          // @ts-expect-error [TODO] - TS2532 - Object is possibly 'undefined'.
-          parts[1]
-            .trim()
-            .toLowerCase()
-            .replace("charset=", "")
-            .replace("-", "") === "utf8";
+      // AQ-PATCH(quoted-charset): read the charset parameter itself, wherever
+      // it sits and with its quotes stripped. Upstream compared the raw first
+      // parameter, so `charset="UTF-8"` (PageFreezer WAMigrator records) was
+      // not seen as UTF-8 and, being marked detected, also skipped the
+      // <meta charset> fallback -> HTML decoded as latin1 -> mojibake.
+      const charset = getCharsetParam(parts.slice(1));
+      if (charset !== null) {
+        this.isCharsetUTF8 = charset.replace("-", "") === "utf8";
         this.isCharsetDetected = true;
       }
     }
